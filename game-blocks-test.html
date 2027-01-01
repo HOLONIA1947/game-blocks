@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>המשחקים הקרובים – הפועל חולון</title>
+<!-- CANVA VERTICAL GAMES. The next 3 games, nearest on the right. Games come live from the calendar's games.json,
+     ticket links from the next-game banner. Testing: ?now=2027-01-06T23:00 pretends it is that moment in Israel. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400&display=swap" rel="stylesheet">
+<style>
+  @font-face{font-family:"Almoni";font-weight:400;font-display:swap;
+    src:url("https://static.parastorage.com/fonts/v2/76d80fe4-b79d-4bef-a3db-00137d89108f/v1/almoni-dl-aaa-400.woff2") format("woff2")}
+  :root{ --gap:4px; --w:calc((100vw - 2*var(--gap))/3); --yellow:#ffcb08; }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:transparent;overflow:hidden}
+  #view{overflow:hidden;width:100%}
+  #track{display:flex;gap:var(--gap)}
+  .gm{position:relative;flex:none;width:var(--w);aspect-ratio:453/680;container-type:inline-size;
+    background:#4a1260 center/cover no-repeat;overflow:hidden}
+  .gm svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .gm text{fill:#fff;text-anchor:middle;font-family:"Almoni",Arial,sans-serif}
+  .gm .num{font-family:"Playfair Display",Georgia,serif;direction:ltr}
+  .btn{position:absolute;left:9.7%;right:9.7%;top:83.3%;height:11.1%;display:flex;align-items:center;justify-content:center;
+    background:var(--yellow);border:1px solid #fff;color:#000;text-decoration:none;font:400 8.4cqw/1 "Almoni",Arial,sans-serif}
+  a.btn{transition:background .2s,color .2s}
+  a.btn:hover,a.btn:focus-visible{background:#6b1068;color:#fff}
+  .msg{padding:40px 16px;text-align:center;font:400 20px/1.3 "Almoni",Arial,sans-serif;color:#6b1068}
+  @media (max-width:640px){                               /* phone: swipe sideways */
+    :root{--w:72vw;--gap:8px}
+    #view{overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+    #view::-webkit-scrollbar{display:none}
+    .gm{scroll-snap-align:start}
+  }
+</style>
+</head>
+<body>
+<div id="view"><div id="track"></div></div>
+
+<script>
+const GAMES_URL  = "https://holonia1947.github.io/game-diary/games.json";
+const BANNER_URL = "https://holonia1947.github.io/next-game/next-game-strip.html";
+const SHOW = 3;                     // how many blocks
+const SWITCH_AFTER_HOURS = 2;       // same rule as the next-game banner
+
+// key in games.json: [name on the block, name in the banner]
+const TEAMS = {
+  "maccabi-tel-aviv":  ["מכבי ת”א", "מכבי תל אביב"],
+  "hapoel-tel-aviv":   ["הפועל ת”א", "הפועל תל אביב"],
+  "hapoel-jerusalem":  ["הפועל י-ם", "הפועל ירושלים"],
+  "hapoel-beer-sheva": ["הפועל ב”ש", "הפועל באר שבע"],
+  "maccabi-ramat-gan": ["מכבי ר”ג", "מכבי רמת גן"],
+  "ness-ziona":        ["עירוני נס ציונה", "עירוני נס ציונה"],
+  "kiryat-ata":        ["עירוני קרית אתא", "עירוני קריית אתא"],
+  "hapoel-eilat":      ["הפועל אילת", "הפועל אילת"],
+  "rishon-lezion":     ["מכבי ראשל”צ", "מכבי ראשון לציון"],
+  "galil-elyon":       ["גליל עליון", "הפועל גליל עליון"],
+  "hapoel-haemek":     ["הפועל העמק", "הפועל העמק"],
+  "maccabi-ashdod":    ["מכבי אשדוד", "מכבי אשדוד"],
+  "bnei-herzliya":     ["בני הרצליה", "בני הרצליה"],
+  "elitzur-netanya":   ["אליצור נתניה", "אליצור נתניה"],
+  "cholet":            ["שולה", "שולה"],
+  "spartak-subotica":  ["ספארטק סובוטיצה", "ספארטק סובוטיצה"],
+  "rasta-vechta":      ["רסטה ואכטה", "ראסטה וכטה"],
+  "reggio-emilia":     ["רג׳יו אמיליה", "רגיו אמיליה"],
+  "juventus-utena":    ["יובנטוס אוטנה", "יובנטוס אוטנה"],
+};
+// text baselines measured on the Canva pages (453 x 680)
+const LAYOUT = { bcl: { top: 36, date: 397.5, time: 460, rival: 515 }, league: { top: 38, date: 404, time: 471, rival: 526 } };
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const view = document.getElementById("view"), track = document.getElementById("track");
+
+/* ---------- time: everything is compared on the Israeli wall clock ---------- */
+let fake = new URLSearchParams(location.search).get("now");
+function now() {
+  const [Y, M, D, h, m, s] = (fake || new Date().toLocaleString("sv-SE", { timeZone: "Asia/Jerusalem" })).match(/\d+/g).map(Number);
+  return Date.UTC(Y, M - 1, D, h || 0, m || 0, s || 0);
+}
+const HOUR = 36e5, DAY = 864e5;
+// no hour yet: the block stays until the end of that day
+const until = g => { const [h, m] = (g.time || "24:00").split(":").map(Number); return g.date + h * HOUR + m * 6e4 + (g.time ? SWITCH_AFTER_HOURS * HOUR : 0); };
+
+/* ---------- blocks ---------- */
+let GAMES = [];
+const atHome = g => g.kind === "home" || !!g.home;
+const keyOf = g => g.team + g.date;
+const upcoming = () => GAMES.filter(g => !g.ifNeeded && !g.score && until(g) > now()).slice(0, SHOW);
+
+function button(g) {
+  if (g.soldOut) return `<span class="btn">אזלו הכרטיסים</span>`;
+  if (g.tickets) return `<a class="btn" href="${esc(g.tickets)}" target="_blank" rel="noopener">לרכישת כרטיסים</a>`;
+  return `<span class="btn">${g.kind === "bcl" && g.country ? "ב" + esc(g.country) : "בקרוב"}</span>`;
+}
+function block(g) {
+  const bcl = g.kind === "bcl", cup = g.kind === "cup", noSide = cup && g.home === undefined;
+  const y = bcl ? LAYOUT.bcl : LAYOUT.league, d = new Date(g.date), name = (TEAMS[g.team] || [g.team])[0];
+  const bg = bcl ? "champions-league" : atHome(g) || noSide ? "winner-home" : "winner-away";
+  const top = (bcl ? "ליגת האלופות" : cup ? "גביע המדינה" : "ליגת ווינר") + (noSide ? "" : atHome(g) ? " - משחק בית" : " - משחק חוץ");
+  const t = (cls, y, size, text) => `<text class="${cls}" x="226.5" y="${y}" font-size="${size}">${esc(text)}</text>`;
+  return `<article class="gm" data-key="${esc(keyOf(g))}" style="background-image:url(backgrounds/${bg}.jpg)">
+    <svg viewBox="0 0 453 680">${t("", y.top, 42, top)}${t("num", y.date, 132.67, d.getUTCDate() + "." + (d.getUTCMonth() + 1))}
+    ${g.tentative ? t("", y.time - 4, 40, "(לא סופי)") : g.time ? t("num", y.time, 72.67, g.time) : ""}${t("", y.rival, 52.67, (bcl ? "מול " : "") + name)}</svg>${button(g)}</article>`;
+}
+function fit() {                                          // a long name shrinks instead of being cut
+  for (const t of track.querySelectorAll("text:not(.num)")) {
+    const size = +(t.dataset.size ||= t.getAttribute("font-size"));
+    t.setAttribute("font-size", size);
+    const w = t.getBBox().width;
+    if (w > 425) t.setAttribute("font-size", size * 425 / w);
+  }
+}
+let shown = "", moving = false;
+function put(list) { track.innerHTML = list.map(block).join("") || `<div class="msg">לוח המשחקים יתעדכן בקרוב</div>`; fit(); }
+function draw() {
+  if (moving || !GAMES.length) return;
+  const list = upcoming(), state = JSON.stringify(list);
+  if (state === shown) return;
+  const old = [...track.querySelectorAll(".gm")], gone = old.findIndex(e => list.length && e.dataset.key === keyOf(list[0]));
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  shown = state;
+  if (gone < 1 || calm || view.scrollLeft) { put(list); return; }
+  // a game is over: the whole row moves right, the new game comes in from the left
+  moving = true;
+  const keys = old.map(e => e.dataset.key), step = old[0].offsetWidth + parseFloat(getComputedStyle(track).columnGap);
+  track.insertAdjacentHTML("beforeend", list.filter(g => !keys.includes(keyOf(g))).map(block).join("")); fit();
+  const end = () => { track.getAnimations().forEach(a => a.cancel()); moving = false; put(list); draw(); };
+  track.animate([{ transform: "none" }, { transform: `translateX(${step * gone}px)` }], { duration: 900, easing: "cubic-bezier(.6,0,.2,1)", fill: "forwards" }).finished.then(end, end);
+}
+
+/* ---------- data ---------- */
+const letters = t => t.replace(/[^א-ת]/g, "");
+function addTickets(html) {                               // the banner's GAMES list, matched like in the slider
+  const list = (html.match(/const GAMES\s*=\s*\[([\s\S]*?)\n\];/) || [])[1] || "";
+  for (const item of list.replace(/^\s*\/\/.*$/gm, "").split(/\{\s*(?=date\s*:)/)) {
+    const get = k => (item.match(new RegExp(k + '\\s*:\\s*"([^"]*)"')) || [])[1];
+    const url = get("ticketsUrl"), date = get("date"), team = get("opponent"), home = /home\s*:\s*true/.test(item), soldOut = /soldOut\s*:\s*true/.test(item);
+    if (!date || !team || !(soldOut || /^https:\/\//.test(url || ""))) continue;
+    for (const g of GAMES)
+      if (Math.abs(g.date - Date.parse(date.slice(0, 10))) <= 10 * DAY && atHome(g) === home && letters((TEAMS[g.team] || [])[1] || "") === letters(team)) soldOut ? g.soldOut = true : g.tickets = url;
+  }
+}
+async function load() {
+  const [data, banner] = await Promise.all([
+    fetch(GAMES_URL + "?v=" + Date.now(), { cache: "no-store" }).then(r => r.json()),
+    fetch(BANNER_URL, { cache: "no-store" }).then(r => r.ok ? r.text() : "").catch(() => ""),
+  ]);
+  GAMES = Object.entries(data.months).flatMap(([k, list]) => list.map(g => ({ ...g, date: Date.parse(`${k}-${String(g.day).padStart(2, "0")}`) })))
+    .sort((a, b) => a.date - b.date);
+  addTickets(banner);
+  draw();
+}
+const fail = () => { if (!GAMES.length) track.innerHTML = `<div class="msg">לוח המשחקים לא נטען. נסו לרענן</div>`; };
+load().catch(fail);
+document.fonts.ready.then(fit);
+document.fonts.addEventListener("loadingdone", fit);
+setInterval(draw, 20000);                                 // moves on by itself while the page stays open
+setInterval(() => load().catch(fail), 300000);            // new hours, dates and ticket links
+
+// the local preview page plays with the date; switched off on the live address
+if (!location.hostname.endsWith("github.io")) addEventListener("message", e => {
+  if (e.data && "now" in e.data) { fake = e.data.now; view.scrollLeft = 0; draw(); }
+});
+</script>
+</body>
+</html>
