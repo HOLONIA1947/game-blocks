@@ -27,11 +27,9 @@
   a.btn{transition:background .2s,color .2s}
   a.btn:hover,a.btn:focus-visible{background:#6b1068;color:#fff}
   .msg{padding:40px 16px;text-align:center;font:400 20px/1.3 "Almoni",Arial,sans-serif;color:#6b1068}
-  @media (max-width:640px){                               /* phone: swipe sideways */
-    :root{--w:72vw;--gap:8px}
-    #view{overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
-    #view::-webkit-scrollbar{display:none}
-    .gm{scroll-snap-align:start}
+  @media (max-width:640px){                               /* phone: one under the other */
+    :root{--w:100%;--gap:8px}
+    #track{flex-direction:column}
   }
 </style>
 </head>
@@ -120,13 +118,15 @@ function draw() {
   const old = [...track.querySelectorAll(".gm")], gone = old.findIndex(e => list.length && e.dataset.key === keyOf(list[0]));
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   shown = state;
-  if (gone < 1 || calm || view.scrollLeft) { put(list); return; }
-  // a game is over: the whole row moves right, the new game comes in from the left
+  if (gone < 1 || calm) { put(list); return; }
+  // a game is over: the row moves right and the new game comes in from the left. On a phone the column moves up
   moving = true;
-  const keys = old.map(e => e.dataset.key), step = old[0].offsetWidth + parseFloat(getComputedStyle(track).columnGap);
+  const keys = old.map(e => e.dataset.key), phone = getComputedStyle(track).flexDirection === "column";
+  const step = (phone ? old[0].offsetHeight : old[0].offsetWidth) + parseFloat(getComputedStyle(track).columnGap);
+  view.style.height = view.offsetHeight + "px";           // the incoming game stays hidden until it slides in
   track.insertAdjacentHTML("beforeend", list.filter(g => !keys.includes(keyOf(g))).map(block).join("")); fit();
-  const end = () => { track.getAnimations().forEach(a => a.cancel()); moving = false; put(list); draw(); };
-  track.animate([{ transform: "none" }, { transform: `translateX(${step * gone}px)` }], { duration: 900, easing: "cubic-bezier(.6,0,.2,1)", fill: "forwards" }).finished.then(end, end);
+  const end = () => { track.getAnimations().forEach(a => a.cancel()); view.style.height = ""; moving = false; put(list); draw(); };
+  track.animate([{ transform: "none" }, { transform: phone ? `translateY(${-step * gone}px)` : `translateX(${step * gone}px)` }], { duration: 900, easing: "cubic-bezier(.6,0,.2,1)", fill: "forwards" }).finished.then(end, end);
 }
 
 /* ---------- data ---------- */
@@ -160,7 +160,7 @@ setInterval(() => load().catch(fail), 300000);            // new hours, dates an
 
 // the local preview page plays with the date; switched off on the live address
 if (!location.hostname.endsWith("github.io")) addEventListener("message", e => {
-  if (e.data && "now" in e.data) { fake = e.data.now; view.scrollLeft = 0; draw(); }
+  if (e.data && "now" in e.data) { fake = e.data.now; draw(); }
 });
 </script>
 </body>
